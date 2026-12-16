@@ -39,11 +39,20 @@ jobs:
           node-version: '24'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # setup.sh installs worker-build 0.8.5 only when none is on the PATH.
-      - name: Install wrangler and worker-build
+      # Trial: this step replaces scripts/ with the upstream PR branch (fix/setup-config-noninteractive)
+      # at the commit that will be submitted. The app code stays at this branch's version.
+      # The grep fails the job if the checkout didn't bring in the PR's setup.sh.
+      - name: Use setup.sh from the upstream PR
+        env:
+          SCRIPTS_SHA: cb71eb269ddc0d45983adc7712330da3f5c74220
         run: |
-          npm install -g wrangler
-          cargo install -q worker-build --version 0.9.0
+          git fetch --no-tags --depth=1 origin "$SCRIPTS_SHA"
+          git checkout "$SCRIPTS_SHA" -- scripts/
+          grep -q 'ASSUME_YES' scripts/setup.sh
+
+      # setup.sh installs worker-build 0.9.0 itself when none is on the PATH.
+      - name: Install wrangler
+        run: npm install -g wrangler
 
       - name: Back up D1 to R2
         run: |
@@ -52,25 +61,13 @@ jobs:
           gzip "$file"
           wrangler r2 object put "$(yq '.advanced.r2_backup_bucket' "$CONFIG")/$file.gz" --file "$file.gz" --remote
 
-      # setup.sh empties GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET and JWT_SECRET before it
-      # reads the config, so the configs refer to these CFG_ names instead.
-      # Its one prompt ("Proceed with deployment?") takes the default yes when stdin is empty.
-      # setup.sh writes no workers_dev or preview_urls line, so wrangler would turn both on.
-      # Add them to the generator's top-level block before it runs. Fails if the line moved.
-      - name: Keep workers.dev and preview URLs off
-        run: |
-          sed -i '/^compatibility_date = /a workers_dev = false\npreview_urls = false' scripts/lib/deployment.sh
-          test "$(grep -c '^workers_dev = false$' scripts/lib/deployment.sh)" = 1
-
+      # The config sets no secrets, so setup.sh reads them from these environment variables.
       - name: Deploy with setup.sh
         env:
-          CFG_GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
-          CFG_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          CFG_JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          # The frontend requires this variable to be defined, and setup.sh doesn't set it.
-          # Empty makes the frontend use its built-in docs link, as the forked workflows did.
-          PUBLIC_VITE_DOCS_URL: ""
-        run: ./scripts/setup.sh --config "$CONFIG" < /dev/null
+          GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: ./scripts/setup.sh --config "$CONFIG" --yes < /dev/null
 
       - name: Smoke test
         run: |

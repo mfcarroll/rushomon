@@ -1,5 +1,6 @@
 # ecb.yt, deployed by .github/workflows/deploy-instances.yml through scripts/setup.sh.
-# Secrets are ${VAR} references that the workflow fills from the production-ecbyt environment.
+# It sets no secrets: setup.sh reads GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET and JWT_SECRET
+# from the environment, which the workflow fills from the production-ecbyt environment.
 
 cloudflare:
   # setup.sh replaces CLOUDFLARE_ACCOUNT_ID with this value, so it must be set here.
@@ -15,11 +16,9 @@ oauth:
   github:
     enabled: true
     client_id: "Ov23lit2TF0RwG42CE3M"
-    client_secret: "${CFG_GITHUB_CLIENT_SECRET}"
   google:
     enabled: true
     client_id: "665031370228-5h4s36e3p762a9974aam3rn7r09uaem5.apps.googleusercontent.com"
-    client_secret: "${CFG_GOOGLE_CLIENT_SECRET}"
 
 deployment:
   # setup.sh finds the KV namespace by the title URL_MAPPINGS_<environment_name>.
@@ -31,10 +30,10 @@ deployment:
   # The custom domains are attached in the Cloudflare dashboard. A route list here would
   # replace that set on every deploy, and setup.sh's "multi" list repeats ecb.yt.
   skip_routes: true
+  # No workers.dev URL or preview URLs. These are the defaults for domain_type custom.
+  workers_dev: false
+  preview_urls: false
   save_config: false
-
-secrets:
-  jwt_secret: "${CFG_JWT_SECRET}"
 
 advanced:
   enable_kv_rate_limiting: false
