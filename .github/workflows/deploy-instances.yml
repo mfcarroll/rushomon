@@ -131,11 +131,17 @@ jobs:
           CF_SAAS_API_TOKEN: ${{ secrets.CF_SAAS_API_TOKEN }}
         run: ./scripts/setup.sh --config "$CONFIG" --yes < /dev/null
 
+      # Cloudflare's bot protection can answer the runner with 403 (mfc.cx does). A 403 gives a
+      # warning instead of failing a deploy that has already gone live.
       - name: Smoke test
         run: |
           check() {
             code=$(curl -s -o /dev/null -w '%{http_code}' -A 'Mozilla/5.0' "$1")
             echo "$code $1"
+            if [ "$code" = 403 ]; then
+              echo "::warning::$1 answered 403, probably Cloudflare bot protection. Check it in a browser."
+              return 0
+            fi
             [ "$code" = "$2" ]
           }
           sleep 5
