@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         # Each instance needs config/<instance>.yaml and a production-<instance> environment.
-        instance: ${{ fromJSON(github.ref_name == 'stndly' && '["stndly"]' || '["ecbyt"]') }}
+        instance: ${{ fromJSON(github.ref_name == 'stndly' && '["stndly"]' || '["ecbyt","mfc"]') }}
     environment: production-${{ matrix.instance }}
     env:
       CONFIG: config/${{ matrix.instance }}.yaml

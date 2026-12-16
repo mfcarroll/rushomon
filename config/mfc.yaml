@@ -1,0 +1,43 @@
+# mfc.cx, deployed by .github/workflows/deploy-instances.yml through scripts/setup.sh.
+# It sets no secrets: setup.sh reads GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET and JWT_SECRET
+# from the environment, which the workflow fills from the production-mfc environment.
+
+cloudflare:
+  # setup.sh replaces CLOUDFLARE_ACCOUNT_ID with this value, so it must be set here.
+  account_id: "0bea2f2ee38420ce386b3e691614f178"
+
+domains:
+  strategy: "single"
+  main: "mfc.cx"
+  api: "mfc.cx"
+  redirect: "mfc.cx"
+
+oauth:
+  github:
+    enabled: true
+    client_id: "Ov23lit2TF0RwG42CE3M"
+  google:
+    enabled: true
+    client_id: "665031370228-5h4s36e3p762a9974aam3rn7r09uaem5.apps.googleusercontent.com"
+
+deployment:
+  # setup.sh finds the KV namespace by the title URL_MAPPINGS_<environment_name>.
+  # If the title doesn't match, it creates an empty namespace and binds the Worker to it.
+  environment_name: "MFC"
+  # setup.sh also finds the D1 database by this name, with the same risk.
+  worker_name: "rushomon-mfc"
+  domain_type: "custom"
+  # The custom domain is attached in the Cloudflare dashboard. A route list here would
+  # replace that set on every deploy.
+  skip_routes: true
+  # No workers.dev URL or preview URLs. These are the defaults for domain_type custom.
+  workers_dev: false
+  preview_urls: false
+  save_config: false
+
+advanced:
+  enable_kv_rate_limiting: false
+  # setup.sh ignores this bucket. The workflow's backup step uploads to it.
+  r2_backup_bucket: "rushomon-mfc-backups"
+  r2_assets_bucket_name: "rushomon-mfc-assets"
+  collision_threshold: "5"
