@@ -15,7 +15,7 @@ domains:
 oauth:
   github:
     enabled: true
-    client_id: "Ov23lit2TF0RwG42CE3M"
+    client_id: "Ov23liaIIs7mbb687aLl"
   google:
     enabled: true
     client_id: "665031370228-5h4s36e3p762a9974aam3rn7r09uaem5.apps.googleusercontent.com"
