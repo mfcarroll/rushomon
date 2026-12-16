@@ -60,6 +60,9 @@ jobs:
           CFG_GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
           CFG_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           CFG_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          # The frontend requires this variable to be defined, and setup.sh doesn't set it.
+          # Empty makes the frontend use its built-in docs link, as the forked workflows did.
+          PUBLIC_VITE_DOCS_URL: ""
         run: ./scripts/setup.sh --config "$CONFIG" < /dev/null
 
       - name: Smoke test
