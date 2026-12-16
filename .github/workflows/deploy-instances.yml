@@ -39,20 +39,80 @@ jobs:
           node-version: '24'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Trial: this step replaces scripts/ with the upstream PR branch (fix/setup-config-noninteractive)
-      # at the commit that will be submitted. The app code stays at this branch's version.
+      # Until piffio/rushomon#574 is merged, scripts/ comes from that PR's head commit in the
+      # mfcarroll fork. The app code stays at this branch's version. Fetch by URL: on the stndly
+      # branch, origin is Standearth/rushomon, which doesn't have the commit.
       # The grep fails the job if the checkout didn't bring in the PR's setup.sh.
       - name: Use setup.sh from the upstream PR
         env:
           SCRIPTS_SHA: cb71eb269ddc0d45983adc7712330da3f5c74220
         run: |
-          git fetch --no-tags --depth=1 origin "$SCRIPTS_SHA"
+          git fetch --no-tags --depth=1 https://github.com/mfcarroll/rushomon.git "$SCRIPTS_SHA"
           git checkout "$SCRIPTS_SHA" -- scripts/
           grep -q 'ASSUME_YES' scripts/setup.sh
 
       # setup.sh installs worker-build 0.9.0 itself when none is on the PATH.
       - name: Install wrangler
         run: npm install -g wrangler
+
+      # setup.sh expands "${VAR}" only in secrets and OAuth client IDs. This step writes the value
+      # of each other "${VAR}" field into the runner's copy of the config. An empty secret gives an
+      # empty value, which setup.sh treats as not configured.
+      - name: Fill config values from secrets
+        env:
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          MAILGUN_DOMAIN: ${{ secrets.MAILGUN_DOMAIN }}
+          MAILGUN_BASE_URL: ${{ secrets.MAILGUN_BASE_URL }}
+          MAILGUN_FROM: ${{ secrets.MAILGUN_FROM }}
+          R2_ASSETS_BUCKET_NAME: ${{ secrets.R2_ASSETS_BUCKET_NAME }}
+          R2_BACKUP_BUCKET_NAME: ${{ secrets.R2_BACKUP_BUCKET_NAME }}
+        run: |
+          for path in .cloudflare.account_id .cloudflare.zone_id .mailgun.domain .mailgun.base_url \
+                      .mailgun.from .advanced.r2_assets_bucket_name .advanced.r2_backup_bucket; do
+            value=$(yq "$path // \"\"" "$CONFIG")
+            if [[ "$value" =~ ^\$\{([A-Z0-9_]+)\}$ ]]; then
+              name=${BASH_REMATCH[1]}
+              VALUE="${!name:-}" yq -i "$path = strenv(VALUE)" "$CONFIG"
+              if [ -n "${!name:-}" ]; then state=set; else state=empty; fi
+              echo "$path: from $name ($state)"
+            fi
+          done
+
+      # setup.sh finds D1, KV and R2 by name, and creates any it can't find. A new, empty KV
+      # namespace would break every short link. This step stops the job before any change if a
+      # resource is missing, or if its ID differs from the D1_DATABASE_ID or KV_NAMESPACE_ID
+      # secret the forked workflow deployed with.
+      - name: Check the Cloudflare resources setup.sh will use
+        env:
+          EXPECTED_D1_ID: ${{ secrets.D1_DATABASE_ID }}
+          EXPECTED_KV_ID: ${{ secrets.KV_NAMESPACE_ID }}
+        run: |
+          worker=$(yq '.deployment.worker_name' "$CONFIG")
+          kv_title="URL_MAPPINGS_$(yq '.deployment.environment_name' "$CONFIG")"
+          assets=$(yq '.advanced.r2_assets_bucket_name' "$CONFIG")
+          d1_id=$(wrangler d1 list --json | jq -r --arg n "$worker" '.[] | select(.name == $n) | .uuid')
+          kv_json=$(wrangler kv namespace list)
+          kv_id=$(jq -r --arg t "$kv_title" '.[] | select(.title == $t) | .id' <<<"$kv_json")
+          ok=true
+          if [ -z "$d1_id" ]; then
+            echo "::error::No D1 database named $worker"; ok=false
+          elif [ -n "$EXPECTED_D1_ID" ] && [ "$d1_id" != "$EXPECTED_D1_ID" ]; then
+            echo "::error::D1 $worker is $d1_id, but D1_DATABASE_ID is $EXPECTED_D1_ID"; ok=false
+          fi
+          if [ -z "$kv_id" ]; then
+            echo "::error::No KV namespace titled $kv_title"; ok=false
+          elif [ -n "$EXPECTED_KV_ID" ] && [ "$kv_id" != "$EXPECTED_KV_ID" ]; then
+            echo "::error::KV $kv_title is $kv_id, but KV_NAMESPACE_ID is $EXPECTED_KV_ID"; ok=false
+          fi
+          if [ "$ok" = false ] && [ -n "$EXPECTED_KV_ID" ]; then
+            echo "The namespace with ID KV_NAMESPACE_ID is titled: $(jq -r --arg i "$EXPECTED_KV_ID" '.[] | select(.id == $i) | .title' <<<"$kv_json")"
+          fi
+          buckets=$(wrangler r2 bucket list)
+          if ! grep -qE "^name:[[:space:]]+${assets}\$" <<<"$buckets"; then
+            echo "::error::No R2 bucket named $assets"; ok=false
+          fi
+          [ "$ok" = true ]
+          echo "D1 $worker ($d1_id), KV $kv_title ($kv_id) and R2 $assets all exist"
 
       - name: Back up D1 to R2
         run: |
@@ -67,6 +127,8 @@ jobs:
           GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          MAILGUN_API_KEY: ${{ secrets.MAILGUN_API_KEY }}
+          CF_SAAS_API_TOKEN: ${{ secrets.CF_SAAS_API_TOKEN }}
         run: ./scripts/setup.sh --config "$CONFIG" --yes < /dev/null
 
       - name: Smoke test
