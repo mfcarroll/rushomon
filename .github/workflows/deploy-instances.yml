@@ -1,0 +1,74 @@
+name: Deploy instances
+
+on:
+  push:
+    branches: [deploy, stndly]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.instance }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        # Each instance needs config/<instance>.yaml and a production-<instance> environment.
+        instance: ${{ fromJSON(github.ref_name == 'stndly' && '["stndly"]' || '["ecbyt"]') }}
+    environment: production-${{ matrix.instance }}
+    env:
+      CONFIG: config/${{ matrix.instance }}.yaml
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # setup.sh installs worker-build 0.8.5 only when none is on the PATH.
+      - name: Install wrangler and worker-build
+        run: |
+          npm install -g wrangler
+          cargo install -q worker-build --version 0.9.0
+
+      - name: Back up D1 to R2
+        run: |
+          file="production_backup_deployment_$(date -u +%Y%m%d_%H%M%S).sql"
+          wrangler d1 export "$(yq '.deployment.worker_name' "$CONFIG")" --remote --output "$file"
+          gzip "$file"
+          wrangler r2 object put "$(yq '.advanced.r2_backup_bucket' "$CONFIG")/$file.gz" --file "$file.gz" --remote
+
+      # setup.sh empties GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET and JWT_SECRET before it
+      # reads the config, so the configs refer to these CFG_ names instead.
+      # Its one prompt ("Proceed with deployment?") takes the default yes when stdin is empty.
+      - name: Deploy with setup.sh
+        env:
+          CFG_GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
+          CFG_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          CFG_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: ./scripts/setup.sh --config "$CONFIG" < /dev/null
+
+      - name: Smoke test
+        run: |
+          check() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A 'Mozilla/5.0' "$1")
+            echo "$code $1"
+            [ "$code" = "$2" ]
+          }
+          sleep 5
+          check "https://$(yq '.domains.main' "$CONFIG")/login" 200
+          check "https://$(yq '.domains.api' "$CONFIG")/api/auth/me" 401
