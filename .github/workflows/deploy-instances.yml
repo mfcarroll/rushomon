@@ -55,6 +55,13 @@ jobs:
       # setup.sh empties GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET and JWT_SECRET before it
       # reads the config, so the configs refer to these CFG_ names instead.
       # Its one prompt ("Proceed with deployment?") takes the default yes when stdin is empty.
+      # setup.sh writes no workers_dev or preview_urls line, so wrangler would turn both on.
+      # Add them to the generator's top-level block before it runs. Fails if the line moved.
+      - name: Keep workers.dev and preview URLs off
+        run: |
+          sed -i '/^compatibility_date = /a workers_dev = false\npreview_urls = false' scripts/lib/deployment.sh
+          test "$(grep -c '^workers_dev = false$' scripts/lib/deployment.sh)" = 1
+
       - name: Deploy with setup.sh
         env:
           CFG_GITHUB_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
