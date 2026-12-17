@@ -45,7 +45,7 @@ jobs:
       # The grep fails the job if the checkout didn't bring in the PR's setup.sh.
       - name: Use setup.sh from the upstream PR
         env:
-          SCRIPTS_SHA: cb71eb269ddc0d45983adc7712330da3f5c74220
+          SCRIPTS_SHA: c7f07f9d67d386e91fc28d22502b8b02cd56a451
         run: |
           git fetch --no-tags --depth=1 https://github.com/mfcarroll/rushomon.git "$SCRIPTS_SHA"
           git checkout "$SCRIPTS_SHA" -- scripts/
